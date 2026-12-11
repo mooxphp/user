@@ -6,7 +6,6 @@ use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use DanHarrin\LivewireRateLimiting\WithRateLimiting;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Auth\Contracts\HasBeforeChallengeHook;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Facades\Filament;
@@ -36,6 +35,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Jenssegers\Agent\Agent;
 use Livewire\Attributes\Locked;
+use Moox\User\Support\PasswordValidation;
 use Moox\UserDevice\Services\UserDeviceTracker;
 use Moox\UserSession\Services\SessionRelationService;
 
@@ -78,6 +78,17 @@ class Login extends SimplePage
         }
 
         $this->form->fill();
+    }
+
+    protected function afterSuccessfulAuthentication(mixed $user, bool $remember = false): void
+    {
+        if ($this->sessionRelationService) {
+            $this->sessionRelationService->associateUserSession($user);
+        }
+
+        if ($this->userDeviceTracker && config('user-device.enabled', false)) {
+            $this->userDeviceTracker->addUserDevice(request(), $user, app(Agent::class));
+        }
     }
 
     public function form(Schema $schema): Schema
@@ -144,7 +155,7 @@ class Login extends SimplePage
 
                 $this->userUndertakingMultiFactorAuthentication = encrypt($user->getAuthIdentifier());
 
-                if ($multiFactorAuthenticationProvider instanceof HasBeforeChallengeHook) {
+                if (method_exists($multiFactorAuthenticationProvider, 'beforeChallenge')) {
                     $multiFactorAuthenticationProvider->beforeChallenge($user);
                 }
 
@@ -167,13 +178,7 @@ class Login extends SimplePage
         session()->regenerate();
         session()->save();
 
-        if ($this->sessionRelationService) {
-            $this->sessionRelationService->associateUserSession($user);
-        }
-
-        if ($this->userDeviceTracker) {
-            $this->userDeviceTracker->addUserDevice(request(), $user, app(Agent::class));
-        }
+        $this->afterSuccessfulAuthentication($user, $data['remember'] ?? false);
 
         return app(LoginResponse::class);
     }
@@ -246,7 +251,7 @@ class Login extends SimplePage
             ->autocomplete('current-password')
             ->required()
             ->extraInputAttributes(['tabindex' => 2])
-            ->rules(config('user.password.validation'));
+            ->rules(PasswordValidation::rules());
     }
 
     protected function getRememberFormComponent(): Component
@@ -293,11 +298,9 @@ class Login extends SimplePage
                             ->getChildSchema()
                             ->fill();
 
-                        if (! ($provider instanceof HasBeforeChallengeHook)) {
-                            return;
+                        if (method_exists($provider, 'beforeChallenge')) {
+                            $provider->beforeChallenge($user);
                         }
-
-                        $provider->beforeChallenge($user);
                     })
                     ->default(array_key_first($enabledMultiFactorAuthenticationProviders))
                     ->required()

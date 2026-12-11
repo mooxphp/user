@@ -1,6 +1,8 @@
 <?php
 
-use Illuminate\Validation\Rules\Password;
+use Moox\User\Models\User;
+use Moox\User\Resources\UserResource;
+use Moox\UserDevice\Resources\UserDeviceResource;
 
 /*
 |--------------------------------------------------------------------------
@@ -17,6 +19,58 @@ use Illuminate\Validation\Rules\Password;
 |
 */
 return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | User model
+    |--------------------------------------------------------------------------
+    |
+    | Eloquent model used by Auth, UserResource, and related features.
+    | Host apps typically keep Moox\User\Models\User (no App subclass required).
+    |
+    */
+
+    'model' => User::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | User factory
+    |--------------------------------------------------------------------------
+    |
+    | Host apps may point this at their Database\Factories\UserFactory.
+    | When null, HasFactory falls back to Laravel's factory name guessing.
+    |
+    */
+
+    'factory' => null, // host may set Database\\Factories\\UserFactory::class
+
+    /*
+    |--------------------------------------------------------------------------
+    | Panel access
+    |--------------------------------------------------------------------------
+    |
+    | panel id => rules|false
+    | When a panel id is missing, deny access (safer than open) once this
+    | array is non-empty. When empty/unset, the model keeps the legacy default
+    | (valid email TLD + verified; deny thomas.herrmann@wilo.com on admin).
+    | Host apps override. Example for heco admin is in web config.
+    |
+    */
+
+    'panel_access' => [
+        // panel id => rules|false
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Readonly
+    |--------------------------------------------------------------------------
+    |
+    | When true, create/edit/delete/restore actions are disabled for UserResource.
+    |
+    */
+
+    'readonly' => false,
 
     /*
     |--------------------------------------------------------------------------
@@ -59,6 +113,17 @@ return [
                     'icon' => 'gmdi-filter-list',
                     'query' => [],
                 ],
+                'deleted' => [
+                    'label' => 'trans//core::core.deleted',
+                    'icon' => 'gmdi-delete',
+                    'query' => [
+                        [
+                            'field' => 'deleted_at',
+                            'operator' => '!=',
+                            'value' => null,
+                        ],
+                    ],
+                ],
                 /*
                 'error' => [
                     'label' => 'trans//core::core.error',
@@ -72,6 +137,33 @@ return [
                     ],
                 ],
                 */
+            ],
+
+            /*
+            |--------------------------------------------------------------------------
+            | Scopes (origin)
+            |--------------------------------------------------------------------------
+            |
+            | Registers `user` as a scope origin (source). Child resources under
+            | `scopes.allowed` are optional — add them when you need scoped nav
+            | items beneath Users.
+            |
+            */
+
+            'scopes' => [
+                'allowed' => [
+                    'user-device' => [
+                        'resource' => UserDeviceResource::class,
+                    ],
+                ],
+                'registry' => [
+                    'origins' => [
+                        'user' => User::class,
+                    ],
+                    'sources' => [
+                        'user' => User::class,
+                    ],
+                ],
             ],
         ],
     ],
@@ -101,21 +193,22 @@ return [
     |--------------------------------------------------------------------------
     |
     | Define the password validation rules for your Moox users.
-    | If you want to be hacked pretty soon, you can disable
-    | the password validation by emptying the rules.
+    | An empty array uses simple defaults (min 8 characters). Set
+    | validation to null to disable custom password rules entirely.
     |
     */
 
     'password' => [
         'validation' => [
-            'rules' => Password::min(20)
-                ->max(64)
-                ->mixedCase()
-                ->numbers()
-                ->symbols()
-                ->uncompromised(),
+            // Defaults (when omitted): min 8, max 255, no mixed_case/numbers/symbols/uncompromised
+            // 'min' => 8,
+            // 'max' => 255,
+            // 'mixed_case' => false,
+            // 'numbers' => false,
+            // 'symbols' => false,
+            // 'uncompromised' => false,
         ],
-        'helperText' => 'Das Passwort muss zwischen 20 und 64 Zeichen lang sein, Groß- und Kleinbuchstaben, Zahlen und Sonderzeichen enthalten.',
+        'helperText' => null,
     ],
 
     /*
@@ -130,4 +223,40 @@ return [
     */
 
     'navigation_group' => 'trans//core::user.users',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Audit defaults
+    |--------------------------------------------------------------------------
+    |
+    | Registered with moox/audit when installed. Override in config/audit.php.
+    | Disable this package: set enabled => false (or AUDIT_ENABLED=false globally).
+    | Passwords are omitted from attributes (masked by moox/audit if ever included).
+    |
+    */
+
+    'audit' => [
+        'enabled' => true,
+        'models' => [
+            User::class => [
+                'log_name' => 'user',
+                'attributes' => [
+                    'name',
+                    'slug',
+                    'gender',
+                    'title',
+                    'first_name',
+                    'last_name',
+                    'email',
+                    'website',
+                    'description',
+                ],
+            ],
+        ],
+        'filament' => [
+            UserResource::class => [
+                'owner_model' => User::class,
+            ],
+        ],
+    ],
 ];

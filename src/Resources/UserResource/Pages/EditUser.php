@@ -1,44 +1,56 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Moox\User\Resources\UserResource\Pages;
 
-use Filament\Actions\DeleteAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
-use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Hash;
-use Moox\User\Models\User;
+use Moox\Core\Entities\Items\Record\Pages\BaseEditRecord;
+use Moox\Security\FilamentActions\Passwords\SendPasswordResetLinkAction;
 use Moox\User\Resources\UserResource;
 use Override;
 
-class EditUser extends EditRecord
+class EditUser extends BaseEditRecord
 {
     protected static string $resource = UserResource::class;
 
+    protected bool $passwordWasChanged = false;
+
     protected function getHeaderActions(): array
     {
-        return [DeleteAction::make()];
+        return array_values(array_filter([
+            UserResource::shouldShowSendPasswordResetLinkAction()
+                ? SendPasswordResetLinkAction::make()
+                    ->visible(fn (): bool => ! UserResource::canManagePassword($this->getRecord())
+                        && UserResource::canSendPasswordResetTo($this->getRecord()))
+                : null,
+        ]));
     }
 
     #[Override]
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        if (filled($data['new_password'])) {
-            $data = collect($this->form->getState())->only('new_password')->all();
-            if ($this->record instanceof User) {
-                $this->record->password = Hash::make($data['new_password']);
-            }
+        if (UserResource::canManagePassword($this->getRecord()) && filled($data['new_password'] ?? null)) {
+            $data['password'] = Hash::make((string) $data['new_password']);
+            $this->passwordWasChanged = true;
         }
+
+        unset($data['current_password'], $data['new_password'], $data['new_password_confirmation']);
 
         return $data;
     }
 
-    public function afterSave()
+    public function afterSave(): void
     {
-        session()->forget('password_hash_'.Filament::getCurrentOrDefaultPanel()->getAuthGuard());
+        if (UserResource::canManagePassword($this->getRecord()) && $this->passwordWasChanged) {
+            session()->forget('password_hash_'.Filament::getCurrentOrDefaultPanel()->getAuthGuard());
+        }
+
         $this->refreshFormData(['new_password', 'current_password', 'new_password_confirmation']);
 
-        return redirect('moox/users');
+        $this->redirect(UserResource::getUrl('index'));
     }
 
     #[Override]
